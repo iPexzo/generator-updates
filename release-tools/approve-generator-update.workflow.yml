@@ -1,0 +1,48 @@
+name: Publish approved Generator Maintenance update
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: Artifact ID from the private source repository
+        required: true
+        type: string
+      runtime_sha256:
+        description: SHA-256 of the exact reviewed unsigned executable
+        required: true
+        type: string
+      version:
+        description: Next consecutive version number
+        required: true
+        type: string
+
+permissions: {}
+concurrency:
+  group: generator-production-publisher
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'iPexzo/generator-updates' && github.ref == 'refs/heads/main' && github.actor_id == '207442619'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: generator-production
+    permissions:
+      contents: write
+    steps:
+      - name: Load trusted publisher implementation
+        env:
+          APPROVED_COMMIT: ${{ github.sha }}
+        run: |
+          set -eu
+          git init -q
+          git fetch --quiet --depth 1 https://github.com/iPexzo/generator-updates.git "$APPROVED_COMMIT"
+          git show "$APPROVED_COMMIT:release-tools/publish.py" > publish.py
+      - name: Check the approved candidate, sign, and update the feed
+        env:
+          GM_ARTIFACT_ID: ${{ inputs.artifact_id }}
+          GM_RUNTIME_SHA256: ${{ inputs.runtime_sha256 }}
+          GM_VERSION: ${{ inputs.version }}
+          GM_FEED_TOKEN: ${{ github.token }}
+          GM_SOURCE_READ_TOKEN: ${{ secrets.GM_SOURCE_READ_TOKEN }}
+          GM_RELEASE_SIGNING_PEM: ${{ secrets.GM_RELEASE_SIGNING_PEM }}
+        run: python3 publish.py
