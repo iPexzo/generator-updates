@@ -1,0 +1,42 @@
+name: Build unsigned Generator Maintenance candidate
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'iPexzo/generator-maintenance-source'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out candidate without retaining repository credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build unsigned x64 runtime
+        shell: pwsh
+        run: |
+          dotnet build src/Generator.Runtime.csproj -c Release -o candidate-output
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -Type Directory candidate-staging | Out-Null
+          Copy-Item candidate-output/Generator-Runtime.exe candidate-staging/Generator-Published-Runtime.exe
+          $digest = (Get-FileHash candidate-staging/Generator-Published-Runtime.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          Add-Content $env:GITHUB_STEP_SUMMARY "Runtime SHA-256: $digest"
+      - name: Save one unsigned runtime
+        id: saved
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: generator-runtime-unsigned
+          path: candidate-staging/Generator-Published-Runtime.exe
+          if-no-files-found: error
+          retention-days: 7
+      - name: Summarize the exact review target
+        env:
+          ARTIFACT_ID: ${{ steps.saved.outputs.artifact-id }}
+        shell: pwsh
+        run: |
+          Add-Content $env:GITHUB_STEP_SUMMARY "Artifact ID: $env:ARTIFACT_ID"
+          Add-Content $env:GITHUB_STEP_SUMMARY "Source commit: $env:GITHUB_SHA"
+          Add-Content $env:GITHUB_STEP_SUMMARY "This job cannot sign or publish updates."
